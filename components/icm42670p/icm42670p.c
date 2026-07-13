@@ -3,6 +3,7 @@
 #include "stdio.h"
 #include <inttypes.h>
 #include "math.h"
+#include <unistd.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -40,7 +41,6 @@ struct inv_imu_serif icm_serif;
 static struct inv_imu_device icm_driver;
 
 
-extern int usleep(useconds_t us);
 
 // IMU interface for reading data
 int inv_io_hal_read_reg(struct inv_imu_serif *serif, uint8_t reg, uint8_t *rbuffer, uint32_t rlen)
