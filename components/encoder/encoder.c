@@ -184,7 +184,7 @@ int Encoder_Get_Count_M2(void)
 {
     static int count_m2 = 0;
     pcnt_unit_get_count(encoder_unit_m2, &count_m2);
-    return count_m2;
+    return -count_m2; // Reverse to align with forward motor control polarity
 }
 
 // Get the cumulative number of encoder pulses for motor 3
@@ -201,7 +201,7 @@ int Encoder_Get_Count_M4(void)
 {
     static int count_m4 = 0;
     pcnt_unit_get_count(encoder_unit_m4, &count_m4);
-    return count_m4;
+    return -count_m4; // Reverse to align with forward motor control polarity
 }
 
 // Get the cumulative number of encoder pulses for a motor
