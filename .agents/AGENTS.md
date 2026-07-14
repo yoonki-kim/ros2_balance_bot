@@ -12,3 +12,8 @@
 
 ## 3. Session Resumption
 - Upon starting a new session in this workspace, immediately read [docs/session_summary.md](file:///home/yoonki/esp/myWorks/ros2_balance_bot/docs/session_summary.md) to understand the current implementation status and next steps.
+
+## 4. Version Control Policy
+- Maintain an `APP_VERSION` macro in `main.c` (e.g., `#define APP_VERSION "v0.0.1"`).
+- Always include a brief modification history comment above the version macro.
+- When committing changes, the git commit message must be synced and prefixed with this version string (e.g., `git commit -m "v0.0.1: Your changes"`).

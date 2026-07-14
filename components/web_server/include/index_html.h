@@ -457,8 +457,12 @@ static const char index_html[] = R"rawhtml(
             ws.onopen = () => {
                 connStatus.innerText = '연결됨';
                 connStatus.className = 'status-badge connected';
-                terminal.innerHTML += '\n[WS] 웹소켓이 연결되었습니다.\n';
-                terminal.scrollTop = terminal.scrollHeight;
+                terminal.innerHTML += '<span style="color: #10b981;">[WS] 연결되었습니다.</span>\n';
+                ws.send("help");
+                
+                // Initialize toggle button UI
+                const btnToggleMon = document.getElementById('btnToggleMon');
+                btnToggleMon.classList.remove('bg-red-500');
             };
 
             ws.onclose = () => {
@@ -471,7 +475,11 @@ static const char index_html[] = R"rawhtml(
 
             ws.onmessage = (event) => {
                 const data = event.data;
-                appendTerminal(data);
+                
+                // Only print to terminal if it's not a periodic monitoring log
+                if (!data.includes("[MON]")) {
+                    appendTerminal(data);
+                }
 
                 // Parse feedback: [MON] M2: Speed=-0.36 m/s, Enc=-321143 | M4: ...
                 const monRegex = /\[MON\]\s*M2:\s*Speed=\s*([-\d.]+)\s*m\/s,\s*Enc=\s*([-\d.]+)\s*\|\s*M4:\s*Speed=\s*([-\d.]+)\s*m\/s,\s*Enc=\s*([-\d.]+)\s*\(Kp=\s*([-\d.]+)\s*Ki=\s*([-\d.]+)\s*Kd=\s*([-\d.]+)\)/;
@@ -499,8 +507,23 @@ static const char index_html[] = R"rawhtml(
             };
         }
 
+        function ansiToHtml(text) {
+            let html = text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            // ESP_LOG color mappings
+            html = html.replace(/\x1B\[0;31m/g, '<span style="color: #ef4444;">'); // Error
+            html = html.replace(/\x1B\[0;32m/g, '<span style="color: #10b981;">'); // Info
+            html = html.replace(/\x1B\[0;33m/g, '<span style="color: #f59e0b;">'); // Warning
+            html = html.replace(/\x1B\[0;34m/g, '<span style="color: #3b82f6;">'); // Blue
+            html = html.replace(/\x1B\[0;36m/g, '<span style="color: #06b6d4;">'); // Cyan
+            html = html.replace(/\x1B\[0m/g, '</span>'); // Reset
+            // Remove any other unmapped ANSI codes
+            html = html.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
+            return html;
+        }
+
         function appendTerminal(text) {
-            terminal.innerHTML += text + '\n';
+            const htmlText = ansiToHtml(text);
+            terminal.innerHTML += htmlText + '\n';
             // Limit terminal text lines
             const lines = terminal.innerHTML.split('\n');
             if (lines.length > 200) {
@@ -581,15 +604,32 @@ static const char index_html[] = R"rawhtml(
             }
         };
 
+        let currentMoveMode = 's'; // 's': stop, 'f': forward, 'b': backward
+
         document.getElementById('btnToggleMon').onclick = () => sendCommand('m');
-        document.getElementById('btnStop').onclick = () => sendCommand('s');
+        document.getElementById('btnStop').onclick = () => {
+            currentMoveMode = 's';
+            sendCommand('s');
+        };
         document.getElementById('btnForward').onclick = () => {
+            currentMoveMode = 'f';
             const spd = targetSpeed.value;
             sendCommand(`f ${spd}`);
         };
         document.getElementById('btnBackward').onclick = () => {
+            currentMoveMode = 'b';
             const spd = targetSpeed.value;
             sendCommand(`b ${spd}`);
+        };
+
+        // 실시간 속도 조절 반영
+        targetSpeed.oninput = () => {
+            document.getElementById('speedVal').innerText = targetSpeed.value;
+            if (currentMoveMode === 'f') {
+                sendCommand(`f ${targetSpeed.value}`);
+            } else if (currentMoveMode === 'b') {
+                sendCommand(`b ${targetSpeed.value}`);
+            }
         };
 
         document.getElementById('btnUpdatePID').onclick = () => {
@@ -721,6 +761,12 @@ static const char index_html[] = R"rawhtml(
 
             xhr.send(selectedOtaFile);
         };
+
+        // Station 모드 진입 시 Wi-Fi 설정 숨김 처리
+        const wifiCard = document.querySelector('.card:has(#btnScanWiFi)');
+        if (wifiCard && window.location.hostname !== '192.168.4.1') {
+            wifiCard.style.display = 'none';
+        }
 
         // Start connection
         connectWS();

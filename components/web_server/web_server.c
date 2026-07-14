@@ -68,9 +68,18 @@ static void remove_ws_client(int fd)
     }
 }
 
-// Check if Host header matches AP IP
 static bool is_captive_portal(httpd_req_t *req)
 {
+    // SoftAP(Captive Portal) 모드가 아닐 경우 리다이렉트 로직 우회
+    if (!s_dns_server_running) {
+        return false;
+    }
+
+    // API 엔드포인트는 리다이렉트 대상에서 예외 처리
+    if (strncmp(req->uri, "/api/", 5) == 0 || strncmp(req->uri, "/ota", 4) == 0 || strncmp(req->uri, "/ws", 3) == 0) {
+        return false;
+    }
+
     char host[128];
     if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) == ESP_OK) {
         if (strstr(host, "192.168.4.1") != NULL) {
@@ -164,17 +173,24 @@ static void restart_timer_callback(void *arg)
 // POST /api/wifi Handler
 static esp_err_t wifi_post_handler(httpd_req_t *req)
 {
+    ESP_LOGI(TAG, "===============================================");
+    ESP_LOGI(TAG, "[API] POST /api/wifi endpoint called!");
+    ESP_LOGI(TAG, "===============================================");
+
     if (is_captive_portal(req)) {
+        ESP_LOGW(TAG, "[API] Blocked by Captive Portal Check! (Redirecting)");
         return redirect_handler(req);
     }
 
     char content[256];
     int ret = httpd_req_recv(req, content, MIN(req->content_len, sizeof(content) - 1));
     if (ret <= 0) {
+        ESP_LOGE(TAG, "[API] Failed to receive POST content! (ret=%d)", ret);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to receive post content");
         return ESP_FAIL;
     }
     content[ret] = '\0';
+    ESP_LOGI(TAG, "[API] Raw Received Payload: %s", content);
 
     // Simple JSON parsing for ssid and pass
     char ssid[WIFI_SSID_MAX_LEN] = {0};
@@ -200,7 +216,10 @@ static esp_err_t wifi_post_handler(httpd_req_t *req)
         }
     }
 
+    ESP_LOGI(TAG, "[API] Parsed SSID: '%s', Password: '%s'", ssid, pass);
+
     if (strlen(ssid) == 0) {
+        ESP_LOGE(TAG, "[API] Error: SSID string is empty");
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SSID is required");
         return ESP_FAIL;
     }
@@ -457,6 +476,10 @@ static void start_web_server(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = 12;
+    config.max_open_sockets = 13;          // 소켓 동시 접속 허용량 상향
+    config.lru_purge_enable = true;        // 꽉 찼을 경우 LRU 기반 오래된 소켓 강제 회수
+    config.recv_wait_timeout = 5;          // 끊긴 소켓을 빠르게 반환하기 위한 수신 타임아웃
+    config.send_wait_timeout = 5;          // 송신 타임아웃 단축
     // Captive portal needs wildcard handling
     config.uri_match_fn = httpd_uri_match_wildcard;
 
@@ -509,7 +532,8 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
 // Initialize Wi-Fi in Station mode
 static bool init_wifi_sta(const char* ssid, const char* pass)
 {
-    s_wifi_event_group = xEventGroupCreate();
+    // Clear any previous connection event bits before starting a new connection
+    xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
 
     wifi_config_t wifi_config = {0};
     strncpy((char*)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid) - 1);
@@ -540,7 +564,6 @@ static bool init_wifi_sta(const char* ssid, const char* pass)
         ESP_LOGE(TAG, "WiFi connection timeout");
     }
 
-    vEventGroupDelete(s_wifi_event_group);
     return connected;
 }
 
@@ -583,9 +606,34 @@ static void init_wifi_ap(void)
 }
 
 // Initialization Entrypoint (Core 0)
+static vprintf_like_t s_old_vprintf = NULL;
+
+static int custom_vprintf(const char *fmt, va_list ap)
+{
+    int ret = 0;
+    if (s_old_vprintf) {
+        ret = s_old_vprintf(fmt, ap);
+    }
+
+    char buf[256];
+    int len = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
+    if (len > 0) {
+        if (len >= sizeof(buf)) len = sizeof(buf) - 1;
+        buf[len] = '\0';
+        web_server_send_log(buf, len);
+    }
+    return ret;
+}
+
 void web_server_init(void)
 {
+    if (s_old_vprintf == NULL) {
+        s_old_vprintf = esp_log_set_vprintf(custom_vprintf);
+    }
     ESP_LOGI(TAG, "Initializing Web Server Subsystem on Core 0...");
+
+    // Create Wi-Fi event group early to avoid null pointer crashes on async events
+    s_wifi_event_group = xEventGroupCreate();
 
     // Initialize Network Interface Stack
     ESP_ERROR_CHECK(esp_netif_init());

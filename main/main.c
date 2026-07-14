@@ -13,6 +13,16 @@
 
 static const char *TAG = "MAIN";
 
+// ============================================================================
+// Version History
+// ============================================================================
+// v0.0.1: Web dashboard enhancements (Live monitoring, OTA, Terminal logs)
+//         - Separated global monitoring logic from serial console output
+//         - Filtered periodic logs in web terminal
+//         - ANSI color parsing for web terminal
+// ============================================================================
+#define APP_VERSION "v0.0.1"
+
 // Global variable to control monitoring status
 static bool g_monitor_active = false;
 
@@ -121,18 +131,20 @@ void Monitor_Task(void *arg)
 
     while (1)
     {
+        // 1. Fetch real-time data unconditionally
+        Motor_Get_Speed(&speed_m1, &speed_m2, &speed_m3, &speed_m4);
+        int enc_m2 = Encoder_Get_Count_M2();
+        int enc_m4 = Encoder_Get_Count_M4();
+        Motor_Read_PID_Parm(&p, &i, &d);
+
+        char log_buf[160];
+        snprintf(log_buf, sizeof(log_buf), 
+                 "[MON] M2: Speed=%5.2f m/s, Enc=%d | M4: Speed=%5.2f m/s, Enc=%d (Kp=%.2f Ki=%.2f Kd=%.2f)",
+                 speed_m2, enc_m2, speed_m4, enc_m4, p, i, d);
+
+        // 2. Output to Serial Monitor only if active
         if (g_monitor_active)
         {
-            Motor_Get_Speed(&speed_m1, &speed_m2, &speed_m3, &speed_m4);
-            int enc_m2 = Encoder_Get_Count_M2();
-            int enc_m4 = Encoder_Get_Count_M4();
-            Motor_Read_PID_Parm(&p, &i, &d);
-
-            char log_buf[160];
-            snprintf(log_buf, sizeof(log_buf), 
-                     "[MON] M2: Speed=%5.2f m/s, Enc=%d | M4: Speed=%5.2f m/s, Enc=%d (Kp=%.2f Ki=%.2f Kd=%.2f)",
-                     speed_m2, enc_m2, speed_m4, enc_m4, p, i, d);
-
             // Clear the current line (which has "bot> [typing]")
             printf("\r\33[2K");
             // Print the monitoring data with a newline
@@ -140,10 +152,11 @@ void Monitor_Task(void *arg)
             // Restore the prompt and what was being typed
             printf("bot> %s", g_input_buf);
             fflush(stdout);
-
-            // Broadcast to Web Dashboard via WebSocket
-            web_server_send_log(log_buf, strlen(log_buf));
         }
+
+        // 3. Always Broadcast to Web Dashboard via WebSocket in background
+        web_server_send_log(log_buf, strlen(log_buf));
+
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 }
@@ -234,7 +247,7 @@ void Console_Task(void *arg)
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Initializing ESP32-S3 Balance Bot...");
+    ESP_LOGI(TAG, "Initializing ESP32-S3 Balance Bot... (Version: %s)", APP_VERSION);
 
     // Initialize NVS Flash (required for WiFi and settings)
     Flash_Init();
