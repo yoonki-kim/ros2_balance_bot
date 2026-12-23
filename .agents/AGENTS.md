@@ -1,19 +1,94 @@
-# Antigravity Workspace Rules - ros2_balance_bot
+# Antigravity Workspace Rules — ros2_balance_bot
 
-## 1. Project Context & Environment
-- This is an ESP32-S3 balancing robot project.
-- Always load the ESP-IDF development environment using the alias `get_idf` before building or flashing.
-  - Build command: `bash -i -c "get_idf && idf.py build"`
-  - Flash command: `bash -i -c "get_idf && idf.py -p /dev/ttyUSB0 flash monitor"`
+본 문서는 [AI_협업_표준_규칙_및_초기화_가이드.md](../AI_협업_표준_규칙_및_초기화_가이드.md)를 기반으로 `ros2_balance_bot` (ESP32-S3 / ESP-IDF 밸런싱 로봇) 프로젝트 특성에 맞게 통합·최적화한 워크스페이스 협업 규칙입니다.
 
-## 2. Motor Configuration State
-- Only Motor 2 (M2) and Motor 4 (M4) are active and configured with closed-loop PID.
-- Motor 1 (M1) and Motor 3 (M3) are disabled at the driver and controller level to conserve GPIO/PCNT resources. DO NOT re-initialize them without explicit instruction.
+---
 
-## 3. Session Resumption
-- Upon starting a new session in this workspace, immediately read [docs/session_summary.md](file:///home/yoonki/esp/myWorks/ros2_balance_bot/docs/session_summary.md) to understand the current implementation status and next steps.
+## 1. 프로젝트 컨텍스트 및 ESP-IDF 개발 환경 (PROJECT & ENVIRONMENT)
+* 본 프로젝트는 **ESP32-S3 기반 밸런싱 로봇 펌웨어(`ros2_balance_bot`)** 개발 프로젝트입니다.
+* **플래시 파티션 구성:** 4MB Flash 기준 Factory 파티션 없이 Dual OTA(`ota_0`, `ota_1` 각 `0x1D0000` / 1.81MB) 구성을 유지합니다([partitions.csv](../partitions.csv)).
+* 빌드 또는 플래싱 전 반드시 `get_idf` 별칭으로 ESP-IDF 개발 환경을 로드합니다.
+  * **빌드 명령:** `bash -i -c "get_idf && idf.py build"`
+  * **플래시 및 모니터 명령:** `bash -i -c "get_idf && idf.py -p <PORT> flash monitor"`
+    * Linux: `/dev/ttyUSB0` 등
+    * macOS: `/dev/cu.usbserial-*` 또는 `/dev/cu.usbmodem*`
 
-## 4. Version Control Policy
-- Maintain an `APP_VERSION` macro in `main.c` (e.g., `#define APP_VERSION "v0.0.1"`).
-- Always include a brief modification history comment above the version macro.
-- When committing changes, the git commit message must be synced and prefixed with this version string (e.g., `git commit -m "v0.0.1: Your changes"`).
+---
+
+## 2. 하드웨어 및 제어 아키텍처 제약 (HARDWARE & CONTROL CONSTRAINTS)
+* **모터 구성 상태 (엄격 준수):**
+  * **Motor 2 (M2)와 Motor 4 (M4)만 활성화**되어 Closed-loop PID 제어를 수행합니다.
+  * **Motor 1 (M1)과 Motor 3 (M3)**은 GPIO/PCNT 리소스 확보를 위해 드라이버(`pwm_motor`, `encoder`) 및 컨트롤러(`motor`) 레벨에서 비활성화(NULL 안전 처리)되어 있습니다. **사용자의 명시적 지시 없이 절대 재초기화하지 않습니다.**
+* **듀얼 코어 역할 분리:**
+  * **Core 1 (실시간 제어):** `Motor_Task` (모터 PID, 엔코더 계측 및 향후 IMU 기반 밸런싱 제어 루프). 실시간 제어 루프 내부에 블로킹 로깅이나 네트워크 I/O를 배치하지 않습니다.
+  * **Core 0 (시스템/통신):** Wi-Fi, HTTPD 웹 서버, Captive Portal DNS, WebSocket, OTA, UART CLI(`Console_Task`), `Monitor_Task`.
+* **HAL 분리 및 파라미터 외부화:**
+  * 하드웨어 드라이버(`components/` 내 `pwm_motor`, `encoder`, `icm42670p`, `lidar_ms200` 등)와 상위 제어·통신 로직의 계층 분리를 유지합니다.
+  * PID 게인, Wi-Fi 자격증명, 센서 캘리브레이션 등 주요 튜닝 파라미터는 코드 하드코딩을 지양하고 NVS Flash 또는 런타임 CLI/WebSocket 설정으로 관리합니다.
+
+---
+
+## 3. 세션 시작 시 필수 수행 절차 (MANDATORY ON NEW SESSION)
+* 새로운 세션이 시작되거나 사용자의 첫 요청을 받을 때, **가장 먼저 `docs/session_history.md` 및 `docs/project_status.md` 파일을 `read_file`로 확인**하여 이전 진행 상황, 결정 사항, 미결 과제(`Next Action Items`)를 파악합니다.
+* 이전 세션의 컨텍스트와 하드웨어 제약 사항을 완벽히 유지한 상태에서 작업을 이어갑니다.
+
+---
+
+## 4. 작업 완료 및 세션 종료 시 문서 업데이트 규칙 (UPDATING DOCS)
+* 주요 작업이 완료되거나 세션을 마무리할 때, `docs/session_history.md`에 **날짜, 시간, 세션 번호, 작업 내용, 변경된 파일 목록, 향후 수행할 작업(Next Action Items)**을 시간순으로 누적 기록합니다.
+* 펌웨어 버전(`APP_VERSION`), 하드웨어/핀맵, 파티션, 컴포넌트 구성, 주요 산출물 목록에 변경이 발생한 경우 `docs/project_status.md`도 즉시 최신화합니다.
+
+---
+
+## 5. 커뮤니케이션, 파일 링크 및 다이어그램 표기 규칙
+* **언어 원칙:** 모든 답변, 작업 목록, 기술 문서는 항상 **한국어**로 작성합니다.
+* **마크다운 문서(`.md`) 내부의 파일 링크:**
+  * OS(macOS/Linux) 간 경로 불일치 및 URL 인코딩 깨짐을 원천 방지하기 위해 `docs/` 등 마크다운 파일 내부에서는 **반드시 상대 경로 링크(`[표시이름](./상대경로)` 또는 `[표시이름](../상대경로)`)**를 사용합니다.
+* **대화(채팅) 세션 내 파일 링크:**
+  * 사용자에게 답변할 때는 클릭 가능한 마크다운 링크(`[파일명](file:///절대경로)`) 형식을 유지합니다.
+* **다이어그램 및 시각화 이원화:**
+  * **대화(채팅) 세션 답변:** 텍스트 기반 **유니코드/ASCII 박스 다이어그램(`┌─`, `│`, `└─`, `─▶`)** 및 마크다운 표/리스트를 사용합니다.
+  * **마크다운(`.md`) 파일 산출물:** `docs/` 내 문서 작성 시 **표준 Mermaid 코드 블록(` ```mermaid `)**을 적극 활용하여 아키텍처, 제어 루프, 태스크 구조, 시퀀스를 시각화합니다.
+
+---
+
+## 6. 작업 프로세스 규칙 (선제시 · 후착수 / Plan-Confirm-Execute)
+* 코드 수정, 문서 작성/개정, 설정 변경 작업을 직접 수행하기 전에, **먼저 분석·검토 결과와 구체적인 작업 방안(초안)을 사용자에게 명확히 제시**합니다.
+* 사용자의 **컨펌(승인 및 피드백)을 확인한 후 실제 파일 생성·수정 작업에 착수**합니다.
+
+---
+
+## 7. 문서 명명 규칙 (`YYMMDD-NN`) 및 개정이력(Revision History) 관리
+* **파일 명명 규칙:** `docs/` 디렉토리에 개별 기술 검토서, 설계서, 아키텍처 문서를 신규 작성할 때는 파일명 앞에 **`[작성년월일 6자리]-[당일 일련번호 2자리]`** 형식을 적용합니다.
+  * 표준 형식: `YYMMDD-NN_문서제목.md` (예: `261223-01_IMU_밸런싱_제어_아키텍처_검토서.md`)
+* **문서 개정이력 표 관리:** 신규 문서를 작성하거나 기존 문서를 개정할 때는 **문서 첫 페이지 상단(메타정보 바로 아래)에 `[문서 개정/수정 이력(Revision History)]` 표**를 배치하고 최신 행을 누적 갱신합니다.
+  * 필수 항목: `버전(Rev)` | `개정/수정 일자` | `작성자` | `주요 변경 내역(Change Description)`
+
+---
+
+## 8. 바이너리 파일 5단계 관리 및 `scratch/` 스크립트 격리
+* **바이너리(Excel `.xlsx`, PPTX, 도면 등) 5단계 프로세스:**
+  1. `scratch/` 내 Python 스크립트로 원본 구조·데이터·수식 정밀 파싱
+  2. `docs/`에 마크다운 전사 명세서(`YYMMDD-NN_...전사명세서.md`) 100% 텍스트 보존
+  3. 변경안을 마크다운 문서 또는 요약 표로 선제시
+  4. 사용자 컨펌 획득
+  5. 원본 덮어쓰기 금지(비파괴적 버전업: `v1.0` ➔ `v1.1`)로 신규 생성 후 데이터/수식 정합성 최종 검증
+* **로컬 `scratch/` 격리:** 로그 분석, PID 튜닝 플로팅, 데이터 파싱 등 일회성 Python 스크립트가 필요한 경우 프로젝트 루트의 `scratch/`에만 보관하며 `.gitignore`로 격리합니다(필요 시점에 생성).
+
+---
+
+## 9. 근거 기반 엔지니어링, 대안 비교 및 정량적 검증
+* **할루시네이션 차단 (Fact-First):** ESP32-S3 GPIO 핀맵/스트래핑 핀/PCNT/MCPWM 제약, ICM-42670-P 레지스터 및 I2C 주소, MS200 LiDAR 프로토콜, ESP-IDF API 시그니처, 부품 모델명·정격은 절대 추측하지 않으며, 반드시 **실제 소스코드, `sdkconfig`, 공식 데이터시트/매뉴얼로 교차 검증**하고 문서 내 근거 출처를 명시합니다.
+* **기술 의사결정 트레이드오프 비교:** 제어 알고리즘(PID/LQR/상보필터/칼만필터), 통신 프로토콜(micro-ROS/WebSocket/UART), 태스크·메모리 배분 등 주요 설계 결정 시 복수 대안(Option A/B/C)에 대해 **성능/실시간성 · 리소스(Flash/RAM/CPU) · 구현/유지보수성** 비교 매트릭스와 추천안을 제시합니다.
+* **정량적 공학 계산 및 마진 명시:** "충분함", "빠름" 같은 모호한 정성 표현을 배제하고, **제어 주기(Hz), Flash 파티션 점유율(%), 태스크 스택/힙 여유율, 엔코더 분해능·속도 변환 수식, 마진율(%)**을 정량적 수치로 명시합니다.
+
+---
+
+## 10. 단일 진실 공급원(SSOT) 동기화, 버전 관리 및 Git 위생
+* **SSOT 연쇄 동기화:** 핀맵, 파티션, 모터/센서 구성, CLI/Web API, 제어 알고리즘 등 핵심 사양이 변경되면 **`소스코드(main/components)` ↔ `main/main.c (APP_VERSION)` ↔ `docs/project_status.md` ↔ `관련 설계문서`**의 영향도를 먼저 도출하고 일괄 동기화합니다.
+* **버전 관리 정책 (Version Control Policy):**
+  * [main/main.c](../main/main.c)에 `APP_VERSION` 매크로(예: `#define APP_VERSION "v0.0.1"`)를 유지하고, 매크로 상단에 간략한 수정 이력 주석을 항상 갱신합니다.
+  * Git 커밋 시 커밋 메시지는 `APP_VERSION`과 동기화된 버전 프리픽스를 반드시 포함합니다(예: `git commit -m "v0.0.1: 변경 내역"`).
+* **Git 위생 및 대용량 보호:**
+  * 한글 파일명 깨짐 방지를 위해 `git config core.quotepath false` 설정을 유지합니다.
+  * `git add` 전 `build/` 산출물, 50MB 이상 대용량 바이너리, 임시 파일(`~$*`, `*.tmp`) 유무를 사전 점검하여 `.gitignore`로 격리합니다.

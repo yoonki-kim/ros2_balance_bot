@@ -1,6 +1,38 @@
+# ESP-IDF 빌드 및 바이너리 산출물
 build/
 managed_components/
 sdkconfig.old
 *.bin
 *.elf
 *.map
+
+# 프로젝트 로컬 임시 스크립트 및 작업 폴더 격리
+scratch/
+
+# MS Office / CAD 임시 락 파일 및 백업 파일
+~$*.pptx
+~$*.xlsx
+~$*.docx
+*.bak
+*.tmp
+
+# Python 캐시 및 가상환경
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# OS 및 IDE 메타데이터
+.DS_Store
+Thumbs.db
+Desktop.ini
+.cache/
+.vscode/
+.idea/
+
+# 민감 정보 및 로컬 환경변수
+.env
+*.pem
+*.key
